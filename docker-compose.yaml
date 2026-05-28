@@ -1,0 +1,57 @@
+services:
+  # Тритон для инференса моделей
+  triton:
+    container_name: triton
+    image: nvcr.io/nvidia/tritonserver:24.09-py3
+    ports:
+      - 8000:8000  # HTTP эндпоинт
+      - 8001:8001  # GRPC эндпоинт
+      - 8002:8002  # Metrics эндпоинт для Прометеуса (запись логов в БД)
+    restart: always
+    volumes:
+      # Файловая директория, которую надо связать с ./models внутри triton
+      - ./triton/models:/models
+    command: ["tritonserver", "--model-store=/models"]
+    deploy:
+      # Прокидывание GPU 
+      resources:
+        reservations:
+          devices:
+            - capabilities: [gpu]
+              count: 1
+
+  # Контейнер для конвертации модели в trt из onnx
+  trtexec_container:
+    container_name: trtexec_container
+    image: nvcr.io/nvidia/tensorrt:24.09-py3
+    # Связь с внешней директорией
+    volumes:
+      - ./trtexec_workspace:/workspace
+    command: ["tail", "-f", "/dev/null"]
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - capabilities: [gpu]
+              count: 1
+
+  # Prometheus для сбора метрик
+  prometheus:
+    container_name: prometheus
+    image: prom/prometheus:latest
+    ports:
+      - 9090:9090
+    # Расположение конфига
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml
+    restart: always
+
+  # Grafana для визуализации метрик
+  grafana:
+    container_name: grafana
+    image: grafana/grafana:latest
+    ports:
+      - 3000:3000
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=admin  # Установите пароль для Grafana
+    restart: always
